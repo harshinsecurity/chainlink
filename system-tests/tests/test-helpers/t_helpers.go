@@ -290,7 +290,16 @@ type WorkflowConfig interface {
 		http_config.Config |
 		httpaction_smoke_config.Config |
 		httpaction_negative_config.Config |
-		solwrite_config.Config
+		solwrite_config.Config |
+		AptosReadWorkflowConfig
+}
+
+// AptosReadWorkflowConfig is the config for the Aptos read workflow (reads 0x1::coin::name() on devnet).
+// Must match aptos/aptosread/config.Config for YAML serialization.
+type AptosReadWorkflowConfig struct {
+	ChainSelector    uint64
+	WorkflowName     string
+	ExpectedCoinName string
 }
 
 // None represents an empty workflow configuration
@@ -440,6 +449,12 @@ func workflowConfigFactory[T WorkflowConfig](t *testing.T, testLogger zerolog.Lo
 			workflowConfigFilePath = workflowCfgFilePath
 			require.NoError(t, configErr, "failed to create solwrite workflow config file")
 			testLogger.Info().Msg("Solana write workflow config file created.")
+
+		case *AptosReadWorkflowConfig:
+			workflowCfgFilePath, configErr := CreateWorkflowYamlConfigFile(workflowName, cfg)
+			workflowConfigFilePath = workflowCfgFilePath
+			require.NoError(t, configErr, "failed to create Aptos read workflow config file")
+			testLogger.Info().Msg("Aptos read workflow config file created.")
 		default:
 			require.NoError(t, fmt.Errorf("unsupported workflow config type: %T", cfg))
 		}

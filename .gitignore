@@ -15,6 +15,7 @@ tools/clroot/db.sqlite3-wal
 # Tooling caches
 *.tsbuildinfo
 .eslintcache
+.cre-docker-cache
 
 # Log files
 *.log

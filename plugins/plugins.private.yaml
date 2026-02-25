@@ -47,6 +47,10 @@ plugins:
     - moduleURI: "github.com/smartcontractkit/capabilities/chain_capabilities/solana"
       gitRef: "b6b3254ce15d17244875073e0e3b665562d73395"
       installPath: "."
+  aptos:
+    - moduleURI: "github.com/smartcontractkit/capabilities/chain_capabilities/aptos"
+      gitRef: "feature/aptos-service-tmp-2"
+      installPath: "."
   mock:
     - moduleURI: "github.com/smartcontractkit/capabilities/mock"
       gitRef: "17f6545c0ff1742b774e0b87860563cde0ad14bb"

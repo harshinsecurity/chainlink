@@ -23,6 +23,12 @@ func Test_getCapabilityID(t *testing.T) {
 			expected: "consensus@1.0.0-alpha",
 		},
 		{
+			name:     "cron command",
+			command:  "/usr/local/bin/cron",
+			config:   "",
+			expected: "cron-trigger@1.0.0",
+		},
+		{
 			name:     "evm command with valid config - mainnet",
 			command:  "/usr/local/bin/evm",
 			config:   `{"chainId": 1}`,

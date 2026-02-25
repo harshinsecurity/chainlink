@@ -94,6 +94,8 @@ func getCapabilityID(command string, config string) string {
 		return "evm:ChainSelector:" + strconv.FormatUint(selector, 10) + "@1.0.0"
 	case "consensus":
 		return "consensus@1.0.0-alpha"
+	case "cron":
+		return "cron-trigger@1.0.0"
 	default:
 		return ""
 	}

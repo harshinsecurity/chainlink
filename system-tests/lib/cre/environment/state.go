@@ -93,7 +93,9 @@ func BuildFromSavedState(ctx context.Context, cldLogger logger.Logger, cachedInp
 		if chainErr != nil {
 			return nil, nil, errors.Wrap(chainErr, "failed to create cldf chain from blockchain")
 		}
-		cldfBlockchains = append(cldfBlockchains, chain)
+		if chain != nil {
+			cldfBlockchains = append(cldfBlockchains, chain)
+		}
 	}
 
 	cldEnv := cldf.NewEnvironment(

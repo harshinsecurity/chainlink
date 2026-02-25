@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/ethereum/go-ethereum/common"
 	pkgerrors "github.com/pkg/errors"
 	"github.com/rs/zerolog"
+	"github.com/sethvargo/go-retry"
 
 	chainselectors "github.com/smartcontractkit/chain-selectors"
 
@@ -26,6 +28,7 @@ import (
 	"github.com/smartcontractkit/chainlink-testing-framework/framework/components/s3provider"
 
 	"github.com/smartcontractkit/chainlink-testing-framework/lib/utils/ptr"
+	"github.com/smartcontractkit/chainlink/deployment"
 	"github.com/smartcontractkit/chainlink/deployment/cre/ocr3"
 	keystone_changeset "github.com/smartcontractkit/chainlink/deployment/keystone/changeset"
 	"github.com/smartcontractkit/chainlink/system-tests/lib/cre"
@@ -96,6 +99,40 @@ func (s *SetupInput) Validate() error {
 	}
 
 	return nil
+}
+
+// waitForWorkflowNodesEVMChainConfig waits until all workflow DON nodes have registered
+// an EVM chain config with the Job Distributor. This is required before configuring
+// the Capability Registry (which uses deployment.NodeInfo and requires EVM chain/OCR2
+// config for the registry chain, e.g. in Aptos topology where workflow nodes have
+// both EVM and Aptos chains).
+func waitForWorkflowNodesEVMChainConfig(ctx context.Context, oc deployment.NodeChainConfigsLister, dons *cre.Dons, testLogger zerolog.Logger) error {
+	var workflowDon *cre.Don
+	for _, don := range dons.List() {
+		if don.HasFlag(cre.WorkflowDON) {
+			workflowDon = don
+			break
+		}
+	}
+	if workflowDon == nil {
+		return nil
+	}
+	nodeIDs := workflowDon.JDNodeIDs()
+	if len(nodeIDs) == 0 {
+		return nil
+	}
+	err := retry.Do(ctx, retry.WithMaxDuration(2*time.Minute, retry.NewFibonacci(2*time.Second)), func(ctx context.Context) error {
+		_, err := deployment.NodeInfo(nodeIDs, oc)
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, deployment.ErrMissingNodeMetadata) {
+			testLogger.Debug().Err(err).Msg("Workflow nodes have not yet registered EVM chain config with JD, retrying")
+			return retry.RetryableError(err)
+		}
+		return err
+	})
+	return err
 }
 
 func SetupTestEnvironment(
@@ -329,6 +366,13 @@ func SetupTestEnvironment(
 	fmt.Print(libformat.PurpleText("%s", input.StageGen.WrapAndNext("Chainlink nodes funded in %.2f seconds", input.StageGen.Elapsed().Seconds())))
 
 	fmt.Print(libformat.PurpleText("%s", input.StageGen.Wrap("Configuring Workflow and Capability Registry contracts")))
+
+	// Wait for workflow DON nodes to register EVM chain config with the JD before configuring
+	// the Capability Registry (required for Aptos and other topologies where nodes have multiple chains).
+	if waitErr := waitForWorkflowNodesEVMChainConfig(ctx, deployKeystoneContractsOutput.Env.Offchain, dons, testLogger); waitErr != nil {
+		return nil, pkgerrors.Wrap(waitErr, "failed waiting for workflow nodes to register EVM chain config with Job Distributor")
+	}
+
 	wfRegVersion := input.ContractVersions[keystone_changeset.WorkflowRegistry.String()]
 	workflowRegistryConfigurationOutput, wfErr := workflow.ConfigureWorkflowRegistry(
 		ctx,

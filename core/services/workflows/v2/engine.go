@@ -265,7 +265,7 @@ func (e *Engine) init(ctx context.Context) {
 
 	err = e.runTriggerSubscriptionPhase(ctx)
 	if err != nil {
-		e.logger().Errorw("Workflow Engine initialization failed", "err", err)
+		e.logger().Errorw(fmt.Sprintf("Workflow Engine initialization failed: %v", err), "err", err)
 		e.cfg.Hooks.OnInitialized(err)
 		return
 	}

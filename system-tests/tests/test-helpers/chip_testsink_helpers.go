@@ -37,6 +37,7 @@ func WaitForUserLog(
 	publishCh <-chan *workflowevents.UserLogs,
 	needle string,
 ) (*workflowevents.LogLine, error) {
+	mismatchCount := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -47,10 +48,15 @@ func WaitForUserLog(
 					return line, nil
 				}
 
-				testLogger.Warn().
-					Str("expected_log", needle).
-					Str("found_message", strings.TrimSpace(line.Message)).
-					Msg("[soft assertion] Received UserLogs message, but it does not match expected log")
+				// Keep mismatch visibility while avoiding log spam during healthy polling loops.
+				mismatchCount++
+				if mismatchCount%20 == 0 {
+					testLogger.Warn().
+						Str("expected_log", needle).
+						Str("found_message", strings.TrimSpace(line.Message)).
+						Int("mismatch_count", mismatchCount).
+						Msg("[soft assertion] Received UserLogs messages, but none match expected log yet")
+				}
 			}
 		}
 	}
@@ -77,6 +83,9 @@ func FailOnBaseMessage(
 					Str("expected_log", needle).
 					Str("found_message", strings.TrimSpace(msg.Msg)).
 					Msg("Found unexpected base message")
+				if strings.Contains(needle, "Workflow Engine initialization failed") {
+					testLogger.Error().Msg("Workflow Engine init failed: check workflow-node Docker container logs for the underlying error (e.g. trigger capability not found, subscribe failure). Rebuild the CRE node image if you changed core/services/workflows/v2/engine.go.")
+				}
 				cancelCause(errors.New("found unexpected base message: " + msg.Msg))
 				t.FailNow()
 			}
