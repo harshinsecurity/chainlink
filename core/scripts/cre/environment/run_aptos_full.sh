@@ -32,6 +32,14 @@ BRANCH_CAPABILITIES="${CAPABILITIES_BRANCH:-feature/aptos-service-tmp-2}"
 IMAGE_TAG="${CHAINLINK_APTOS_IMAGE:-chainlink:aptos-remote}"
 CAPABILITIES_MODULE="github.com/smartcontractkit/capabilities/chain_capabilities/aptos"
 
+if [ -z "${CRE_APTOS_CONTRACTS_PATH:-}" ]; then
+  DEFAULT_APTOS_CONTRACTS_PATH="$(cd "$CHAINLINK_ROOT/.." && pwd)/chainlink-aptos/contracts"
+  if [ -d "$DEFAULT_APTOS_CONTRACTS_PATH" ]; then
+    export CRE_APTOS_CONTRACTS_PATH="$DEFAULT_APTOS_CONTRACTS_PATH"
+    echo "Using local Aptos contracts path: ${CRE_APTOS_CONTRACTS_PATH}"
+  fi
+fi
+
 echo "Using remote branches: chainlink-common@${BRANCH_COMMON}, chainlink-aptos@${BRANCH_APTOS}, chainlink-protos@${BRANCH_PROTOS}"
 
 # Update chainlink go.mod to use remote branches (produces pseudo-versions in go.mod/go.sum)
@@ -53,20 +61,34 @@ go mod tidy
 go get "github.com/smartcontractkit/chainlink-common@${BRANCH_COMMON}"
 go get "github.com/smartcontractkit/chainlink-aptos@${BRANCH_APTOS}"
 
-# Keep remote-branch workflow: point private Aptos capability plugin to CAPABILITIES_BRANCH.
-# The default pinned private capabilities commit may not include chain_capabilities/aptos.
+# Keep system-tests modules in sync so the suggested go test command works without
+# manual `go mod tidy` after environment startup.
+echo "Tidying system-tests modules..."
+(
+  cd "$CHAINLINK_ROOT/system-tests/lib"
+  go mod tidy
+)
+(
+  cd "$CHAINLINK_ROOT/system-tests/tests"
+  go mod tidy
+)
+
+# Keep remote-branch workflow: point private Aptos + consensus capability plugins
+# to CAPABILITIES_BRANCH so report-generation algo changes are picked up together.
 PRIVATE_PLUGINS_FILE="$CHAINLINK_ROOT/plugins/plugins.private.yaml"
-TMP_PRIVATE_PLUGINS="$(mktemp)"
-awk -v branch="$BRANCH_CAPABILITIES" '
-  /^  aptos:$/ { in_aptos = 1 }
-  in_aptos && /gitRef:/ {
-    $0 = "      gitRef: \"" branch "\""
-    in_aptos = 0
-  }
-  { print }
-' "$PRIVATE_PLUGINS_FILE" > "$TMP_PRIVATE_PLUGINS"
-mv "$TMP_PRIVATE_PLUGINS" "$PRIVATE_PLUGINS_FILE"
-echo "Using remote capabilities branch for Aptos plugin: capabilities@${BRANCH_CAPABILITIES}"
+for capability in aptos consensus; do
+  TMP_PRIVATE_PLUGINS="$(mktemp)"
+  awk -v branch="$BRANCH_CAPABILITIES" -v capability="$capability" '
+    $0 ~ "^  " capability ":$" { in_capability = 1 }
+    in_capability && /gitRef:/ {
+      $0 = "      gitRef: \"" branch "\""
+      in_capability = 0
+    }
+    { print }
+  ' "$PRIVATE_PLUGINS_FILE" > "$TMP_PRIVATE_PLUGINS"
+  mv "$TMP_PRIVATE_PLUGINS" "$PRIVATE_PLUGINS_FILE"
+done
+echo "Using remote capabilities branch for Aptos + consensus plugins: capabilities@${BRANCH_CAPABILITIES}"
 
 # Resolve branch to pseudo-version so Docker cache invalidates when the branch head changes.
 CAPABILITIES_APTOS_REF="$(go list -m -f '{{.Version}}' "${CAPABILITIES_MODULE}@${BRANCH_CAPABILITIES}")"

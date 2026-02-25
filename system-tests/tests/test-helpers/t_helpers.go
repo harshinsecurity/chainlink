@@ -44,6 +44,8 @@ import (
 	evmread_negative_config "github.com/smartcontractkit/chainlink/system-tests/tests/regression/cre/evm/evmread-negative/config"
 	evmwrite_negative_config "github.com/smartcontractkit/chainlink/system-tests/tests/regression/cre/evm/evmwrite-negative/config"
 	logtrigger_negative_config "github.com/smartcontractkit/chainlink/system-tests/tests/regression/cre/evm/logtrigger-negative/config"
+	aptoswrite_config "github.com/smartcontractkit/chainlink/system-tests/tests/smoke/cre/aptos/aptoswrite/config"
+	aptosreadbenchmark_config "github.com/smartcontractkit/chainlink/system-tests/tests/smoke/cre/aptos/aptosreadbenchmark/config"
 	evmread_config "github.com/smartcontractkit/chainlink/system-tests/tests/smoke/cre/evm/evmread/config"
 	logtrigger_config "github.com/smartcontractkit/chainlink/system-tests/tests/smoke/cre/evm/logtrigger/config"
 	solwrite_config "github.com/smartcontractkit/chainlink/system-tests/tests/smoke/cre/solana/solwrite/config"
@@ -291,7 +293,9 @@ type WorkflowConfig interface {
 		httpaction_smoke_config.Config |
 		httpaction_negative_config.Config |
 		solwrite_config.Config |
-		AptosReadWorkflowConfig
+		aptoswrite_config.Config |
+		AptosReadWorkflowConfig |
+		aptosreadbenchmark_config.Config
 }
 
 // AptosReadWorkflowConfig is the config for the Aptos read workflow (reads 0x1::coin::name() on devnet).
@@ -455,6 +459,16 @@ func workflowConfigFactory[T WorkflowConfig](t *testing.T, testLogger zerolog.Lo
 			workflowConfigFilePath = workflowCfgFilePath
 			require.NoError(t, configErr, "failed to create Aptos read workflow config file")
 			testLogger.Info().Msg("Aptos read workflow config file created.")
+		case *aptoswrite_config.Config:
+			workflowCfgFilePath, configErr := CreateWorkflowYamlConfigFile(workflowName, cfg)
+			workflowConfigFilePath = workflowCfgFilePath
+			require.NoError(t, configErr, "failed to create Aptos write workflow config file")
+			testLogger.Info().Msg("Aptos write workflow config file created.")
+		case *aptosreadbenchmark_config.Config:
+			workflowCfgFilePath, configErr := CreateWorkflowYamlConfigFile(workflowName, cfg)
+			workflowConfigFilePath = workflowCfgFilePath
+			require.NoError(t, configErr, "failed to create Aptos benchmark-read workflow config file")
+			testLogger.Info().Msg("Aptos benchmark-read workflow config file created.")
 		default:
 			require.NoError(t, fmt.Errorf("unsupported workflow config type: %T", cfg))
 		}
