@@ -31,8 +31,8 @@ import (
 	"github.com/smartcontractkit/chainlink/system-tests/lib/cre/environment/blockchains"
 	blockchains_aptos "github.com/smartcontractkit/chainlink/system-tests/lib/cre/environment/blockchains/aptos"
 	blockchains_evm "github.com/smartcontractkit/chainlink/system-tests/lib/cre/environment/blockchains/evm"
-	aptosreadbenchmark_config "github.com/smartcontractkit/chainlink/system-tests/tests/smoke/cre/aptos/aptosreadbenchmark/config"
 	aptoswrite_config "github.com/smartcontractkit/chainlink/system-tests/tests/smoke/cre/aptos/aptoswrite/config"
+	aptoswriteroundtrip_config "github.com/smartcontractkit/chainlink/system-tests/tests/smoke/cre/aptos/aptoswriteroundtrip/config"
 	t_helpers "github.com/smartcontractkit/chainlink/system-tests/tests/test-helpers"
 	"github.com/smartcontractkit/chainlink/system-tests/tests/test-helpers/configuration"
 )
@@ -124,47 +124,32 @@ func ExecuteAptosWriteTest(
 	baseMessageCh <-chan *commonevents.BaseMessage,
 ) {
 	lggr := framework.L
-
-	forwarderHex := ""
-	if tenv.CreEnvironment.AptosForwarderAddresses != nil {
-		forwarderHex = tenv.CreEnvironment.AptosForwarderAddresses[aptosChain.ChainSelector()]
-	}
-	require.NotEmpty(t, forwarderHex, "Aptos write test requires forwarder address for chainSelector=%d", aptosChain.ChainSelector())
-	require.False(t, isZeroAptosAddress(forwarderHex), "Aptos write test requires non-zero forwarder address for chainSelector=%d", aptosChain.ChainSelector())
-	writeDon := findWriteAptosDonForChain(t, tenv, aptosChain.ChainID())
-	workers, workerErr := writeDon.Workers()
-	require.NoError(t, workerErr, "failed to list Aptos write DON workers")
-	f := (len(workers) - 1) / 3
-	require.GreaterOrEqual(t, f, 1, "Aptos write DON requires f>=1")
-	requiredSignatures := f + 1
-	receiverHex := deployAptosDataFeedsReceiverForWrite(t, tenv, aptosChain, forwarderHex)
-	reportPayloadHex := hex.EncodeToString(buildAptosDataFeedsBenchmarkPayload())
-	const expectedBenchmarkValue uint64 = 123456789
+	scenario := prepareAptosWriteScenario(t, tenv, aptosChain)
 
 	const workflowName = "aptos-write-workflow"
 	workflowConfig := aptoswrite_config.Config{
-		ChainSelector:      aptosChain.ChainSelector(),
+		ChainSelector:      scenario.chainSelector,
 		WorkflowName:       workflowName,
-		ReceiverHex:        receiverHex,
-		RequiredSignatures: requiredSignatures,
-		ReportPayloadHex:   reportPayloadHex,
+		ReceiverHex:        scenario.receiverHex,
+		RequiredSignatures: scenario.requiredSignatures,
+		ReportPayloadHex:   scenario.reportPayloadHex,
 		// Keep within local Aptos devnet transaction max-gas bound.
 		MaxGasAmount: 1_000_000,
 		GasUnitPrice: 100,
 	}
 
 	const workflowFileLocation = "./aptos/aptoswrite/main.go"
-	ensureAptosWriteWorkersFunded(t, aptosChain, writeDon)
+	ensureAptosWriteWorkersFunded(t, aptosChain, scenario.writeDon)
 	t_helpers.CompileAndDeployWorkflow(t, tenv, lggr, workflowName, &workflowConfig, workflowFileLocation)
 
 	txHash := waitForAptosWriteSuccessLogAndOptionalTxHash(t, lggr, userLogsCh, baseMessageCh, 4*time.Minute)
-	assertAptosReceiverUpdatedOnChain(t, aptosChain, receiverHex, expectedBenchmarkValue)
+	assertAptosReceiverUpdatedOnChain(t, aptosChain, scenario.receiverHex, scenario.expectedBenchmarkValue)
 	if txHash != "" {
-		assertAptosWriteTxOnChain(t, aptosChain, txHash, receiverHex)
+		assertAptosWriteTxOnChain(t, aptosChain, txHash, scenario.receiverHex)
 	}
 	lggr.Info().
 		Str("tx_hash", txHash).
-		Str("receiver", receiverHex).
+		Str("receiver", scenario.receiverHex).
 		Msg("Aptos write capability test passed with onchain verification")
 }
 
@@ -176,56 +161,23 @@ func ExecuteAptosWriteReadRoundtripTest(
 	baseMessageCh <-chan *commonevents.BaseMessage,
 ) {
 	lggr := framework.L
+	scenario := prepareAptosRoundtripScenario(t, tenv, aptosChain)
 
-	forwarderHex := ""
-	if tenv.CreEnvironment.AptosForwarderAddresses != nil {
-		forwarderHex = tenv.CreEnvironment.AptosForwarderAddresses[aptosChain.ChainSelector()]
-	}
-	require.NotEmpty(t, forwarderHex, "Aptos roundtrip test requires forwarder address for chainSelector=%d", aptosChain.ChainSelector())
-	require.False(t, isZeroAptosAddress(forwarderHex), "Aptos roundtrip test requires non-zero forwarder address for chainSelector=%d", aptosChain.ChainSelector())
-
-	writeDon := findWriteAptosDonForChain(t, tenv, aptosChain.ChainID())
-	workers, workerErr := writeDon.Workers()
-	require.NoError(t, workerErr, "failed to list Aptos write DON workers")
-	f := (len(workers) - 1) / 3
-	require.GreaterOrEqual(t, f, 1, "Aptos write DON requires f>=1")
-	requiredSignatures := f + 1
-
-	receiverHex := deployAptosDataFeedsReceiverForWrite(t, tenv, aptosChain, forwarderHex)
-	reportPayloadHex := hex.EncodeToString(buildAptosDataFeedsBenchmarkPayload())
-	feedIDHex := hex.EncodeToString(aptosBenchmarkFeedID())
-	const expectedBenchmarkValue uint64 = 123456789
-
-	const writeWorkflowName = "aptos-write-roundtrip-workflow"
-	writeCfg := aptoswrite_config.Config{
-		ChainSelector:      aptosChain.ChainSelector(),
-		WorkflowName:       writeWorkflowName,
-		ReceiverHex:        receiverHex,
-		RequiredSignatures: requiredSignatures,
-		ReportPayloadHex:   reportPayloadHex,
+	const workflowName = "aptos-write-read-roundtrip-workflow"
+	roundtripCfg := aptoswriteroundtrip_config.Config{
+		ChainSelector:      scenario.chainSelector,
+		WorkflowName:       workflowName,
+		ReceiverHex:        scenario.receiverHex,
+		RequiredSignatures: scenario.requiredSignatures,
+		ReportPayloadHex:   scenario.reportPayloadHex,
 		MaxGasAmount:       1_000_000,
 		GasUnitPrice:       100,
+		FeedIDHex:          scenario.feedIDHex,
+		ExpectedBenchmark:  scenario.expectedBenchmarkValue,
 	}
 
-	ensureAptosWriteWorkersFunded(t, aptosChain, writeDon)
-	t_helpers.CompileAndDeployWorkflow(t, tenv, lggr, writeWorkflowName, &writeCfg, "./aptos/aptoswrite/main.go")
-
-	txHash := waitForAptosWriteSuccessLogAndOptionalTxHash(t, lggr, userLogsCh, baseMessageCh, 4*time.Minute)
-	assertAptosReceiverUpdatedOnChain(t, aptosChain, receiverHex, expectedBenchmarkValue)
-	if txHash != "" {
-		assertAptosWriteTxOnChain(t, aptosChain, txHash, receiverHex)
-	}
-
-	// Now run consensus read against the value we just wrote.
-	const readWorkflowName = "aptos-write-read-roundtrip-workflow"
-	readCfg := aptosreadbenchmark_config.Config{
-		ChainSelector:     aptosChain.ChainSelector(),
-		WorkflowName:      readWorkflowName,
-		ReceiverHex:       receiverHex,
-		FeedIDHex:         feedIDHex,
-		ExpectedBenchmark: expectedBenchmarkValue,
-	}
-	t_helpers.CompileAndDeployWorkflow(t, tenv, lggr, readWorkflowName, &readCfg, "./aptos/aptosreadbenchmark/main.go")
+	ensureAptosWriteWorkersFunded(t, aptosChain, scenario.writeDon)
+	t_helpers.CompileAndDeployWorkflow(t, tenv, lggr, workflowName, &roundtripCfg, "./aptos/aptoswriteroundtrip/main.go")
 	t_helpers.WatchWorkflowLogs(
 		t,
 		lggr,
@@ -236,9 +188,61 @@ func ExecuteAptosWriteReadRoundtripTest(
 		4*time.Minute,
 	)
 	lggr.Info().
-		Str("receiver", receiverHex).
-		Uint64("expected_benchmark", expectedBenchmarkValue).
+		Str("receiver", scenario.receiverHex).
+		Uint64("expected_benchmark", scenario.expectedBenchmarkValue).
+		Str("feed_id", scenario.feedIDHex).
 		Msg("Aptos write/read roundtrip capability test passed")
+}
+
+type aptosWriteScenario struct {
+	chainSelector          uint64
+	receiverHex            string
+	reportPayloadHex       string
+	feedIDHex              string
+	expectedBenchmarkValue uint64
+	requiredSignatures     int
+	writeDon               *crelib.Don
+}
+
+func prepareAptosWriteScenario(t *testing.T, tenv *configuration.TestEnvironment, aptosChain blockchains.Blockchain) aptosWriteScenario {
+	return prepareAptosWriteScenarioWithBenchmark(t, tenv, aptosChain, aptosBenchmarkFeedID(), 123456789)
+}
+
+func prepareAptosRoundtripScenario(t *testing.T, tenv *configuration.TestEnvironment, aptosChain blockchains.Blockchain) aptosWriteScenario {
+	return prepareAptosWriteScenarioWithBenchmark(t, tenv, aptosChain, aptosRoundtripFeedID(), 987654321)
+}
+
+func prepareAptosWriteScenarioWithBenchmark(
+	t *testing.T,
+	tenv *configuration.TestEnvironment,
+	aptosChain blockchains.Blockchain,
+	feedID []byte,
+	expectedBenchmark uint64,
+) aptosWriteScenario {
+	t.Helper()
+
+	forwarderHex := ""
+	if tenv.CreEnvironment.AptosForwarderAddresses != nil {
+		forwarderHex = tenv.CreEnvironment.AptosForwarderAddresses[aptosChain.ChainSelector()]
+	}
+	require.NotEmpty(t, forwarderHex, "Aptos write test requires forwarder address for chainSelector=%d", aptosChain.ChainSelector())
+	require.False(t, isZeroAptosAddress(forwarderHex), "Aptos write test requires non-zero forwarder address for chainSelector=%d", aptosChain.ChainSelector())
+
+	writeDon := findWriteAptosDonForChain(t, tenv, aptosChain.ChainID())
+	workers, workerErr := writeDon.Workers()
+	require.NoError(t, workerErr, "failed to list Aptos write DON workers")
+	f := (len(workers) - 1) / 3
+	require.GreaterOrEqual(t, f, 1, "Aptos write DON requires f>=1")
+
+	return aptosWriteScenario{
+		chainSelector:          aptosChain.ChainSelector(),
+		receiverHex:            deployAptosDataFeedsReceiverForWrite(t, tenv, aptosChain, forwarderHex, feedID),
+		reportPayloadHex:       hex.EncodeToString(buildAptosDataFeedsBenchmarkPayloadFor(feedID, expectedBenchmark)),
+		feedIDHex:              hex.EncodeToString(feedID),
+		expectedBenchmarkValue: expectedBenchmark,
+		requiredSignatures:     f + 1,
+		writeDon:               writeDon,
+	}
 }
 
 func findWriteAptosDonForChain(t *testing.T, tenv *configuration.TestEnvironment, chainID uint64) *crelib.Don {
@@ -422,6 +426,7 @@ func deployAptosDataFeedsReceiverForWrite(
 	tenv *configuration.TestEnvironment,
 	aptosChain blockchains.Blockchain,
 	primaryForwarderHex string,
+	feedID []byte,
 ) string {
 	t.Helper()
 
@@ -475,7 +480,6 @@ func deployAptosDataFeedsReceiverForWrite(
 
 	// Configure the feed that the write workflow will update.
 	// Without this, registry::perform_update emits WriteSkippedFeedNotSet and benchmark remains unchanged.
-	feedID := aptosBenchmarkFeedID()
 	tx, err = dataFeeds.Registry().SetFeeds(
 		&aptosbind.TransactOpts{Signer: deployer},
 		[][]byte{feedID},
@@ -527,25 +531,20 @@ func fundAptosAccountBestEffort(
 				Str("account", account.StringLong()).
 				Msg("Aptos faucet client init failed; trying container fallback")
 		} else {
-			const hostAttempts = 3
-			for i := 1; i <= hostAttempts; i++ {
-				fundErr := faucetClient.Fund(account, 1_000_000_000_000)
-				if fundErr != nil {
-					framework.L.Warn().
-						Err(fundErr).
-						Int("attempt", i).
-						Int("max_attempts", hostAttempts).
-						Str("faucet_url", faucetURL).
-						Str("account", account.StringLong()).
-						Msg("Aptos host faucet fund attempt failed")
-				}
-				if waitForAptosAccountVisible(client, account, 8*time.Second) == nil {
-					framework.L.Info().
-						Str("faucet_url", faucetURL).
-						Str("account", account.StringLong()).
-						Msg("Aptos account funded/visible via host faucet")
-					return
-				}
+			fundErr := faucetClient.Fund(account, 1_000_000_000_000)
+			if fundErr != nil {
+				framework.L.Warn().
+					Err(fundErr).
+					Str("faucet_url", faucetURL).
+					Str("account", account.StringLong()).
+					Msg("Aptos host faucet fund failed")
+			}
+			if waitForAptosAccountVisible(client, account, 8*time.Second) == nil {
+				framework.L.Info().
+					Str("faucet_url", faucetURL).
+					Str("account", account.StringLong()).
+					Msg("Aptos account funded/visible via host faucet")
+				return
 			}
 			framework.L.Warn().
 				Str("faucet_url", faucetURL).
@@ -561,24 +560,19 @@ func fundAptosAccountBestEffort(
 	}
 
 	if containerName != "" {
-		const containerAttempts = 5
-		for i := 1; i <= containerAttempts; i++ {
-			if cErr := fundAptosAccountInContainer(containerName, account.StringLong()); cErr != nil {
-				framework.L.Warn().
-					Err(cErr).
-					Int("attempt", i).
-					Int("max_attempts", containerAttempts).
-					Str("container", containerName).
-					Str("account", account.StringLong()).
-					Msg("Aptos container faucet fund attempt failed")
-			}
-			if waitForAptosAccountVisible(client, account, 8*time.Second) == nil {
-				framework.L.Info().
-					Str("container", containerName).
-					Str("account", account.StringLong()).
-					Msg("Aptos account funded/visible via container faucet path")
-				return
-			}
+		if cErr := fundAptosAccountInContainer(containerName, account.StringLong()); cErr != nil {
+			framework.L.Warn().
+				Err(cErr).
+				Str("container", containerName).
+				Str("account", account.StringLong()).
+				Msg("Aptos container faucet fund failed")
+		}
+		if waitForAptosAccountVisible(client, account, 8*time.Second) == nil {
+			framework.L.Info().
+				Str("container", containerName).
+				Str("account", account.StringLong()).
+				Msg("Aptos account funded/visible via container faucet path")
+			return
 		}
 	}
 
@@ -778,16 +772,17 @@ func workflowRegistryOwnerBytes(t *testing.T, tenv *configuration.TestEnvironmen
 }
 
 func buildAptosDataFeedsBenchmarkPayload() []byte {
+	return buildAptosDataFeedsBenchmarkPayloadFor(aptosBenchmarkFeedID(), 123456789)
+}
+
+func buildAptosDataFeedsBenchmarkPayloadFor(feedID []byte, benchmark uint64) []byte {
 	// ABI-like benchmark payload expected by data_feeds::registry::parse_raw_report
 	// [offset=32][count=1][feed_id(32)][report(64)]
 	const (
 		offsetToArray = uint64(32)
 		reportCount   = uint64(1)
 		timestamp     = uint64(1700000000)
-		benchmark     = uint64(123456789)
 	)
-
-	feedID := aptosBenchmarkFeedID()
 
 	report := make([]byte, 64)
 	writeU256BE(report[0:32], timestamp)
@@ -804,6 +799,12 @@ func buildAptosDataFeedsBenchmarkPayload() []byte {
 func aptosBenchmarkFeedID() []byte {
 	feedID := make([]byte, 32)
 	feedID[31] = 1
+	return feedID
+}
+
+func aptosRoundtripFeedID() []byte {
+	feedID := make([]byte, 32)
+	feedID[31] = 2
 	return feedID
 }
 
