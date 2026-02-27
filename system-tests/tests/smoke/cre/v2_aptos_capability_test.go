@@ -157,11 +157,9 @@ func ExecuteAptosWriteTest(
 	ensureAptosWriteWorkersFunded(t, aptosChain, scenario.writeDon)
 	t_helpers.CompileAndDeployWorkflow(t, tenv, lggr, workflowName, &workflowConfig, workflowFileLocation)
 
-	txHash := waitForAptosWriteSuccessLogAndOptionalTxHash(t, lggr, userLogsCh, baseMessageCh, 4*time.Minute)
+	txHash := waitForAptosWriteSuccessLogAndTxHash(t, lggr, userLogsCh, baseMessageCh, 4*time.Minute)
 	assertAptosReceiverUpdatedOnChain(t, aptosChain, scenario.receiverHex, scenario.expectedBenchmarkValue)
-	if txHash != "" {
-		assertAptosWriteTxOnChain(t, aptosChain, txHash, scenario.receiverHex)
-	}
+	assertAptosWriteTxOnChain(t, aptosChain, txHash, scenario.receiverHex)
 	lggr.Info().
 		Str("tx_hash", txHash).
 		Str("receiver", scenario.receiverHex).
@@ -330,14 +328,15 @@ func isZeroAptosAddress(addr string) bool {
 
 var aptosTxHashInLogRe = regexp.MustCompile(`txHash=([^\s"]+)`)
 
-func waitForAptosWriteSuccessLogAndOptionalTxHash(
+func waitForAptosWriteSuccessLogAndTxHash(
 	t *testing.T,
 	lggr zerolog.Logger,
 	userLogsCh <-chan *workflowevents.UserLogs,
 	baseMessageCh <-chan *commonevents.BaseMessage,
 	timeout time.Duration,
 ) string {
-	return waitForAptosLogAndOptionalTxHash(t, lggr, userLogsCh, baseMessageCh, "Aptos write capability succeeded", timeout)
+	t.Helper()
+	return waitForAptosLogAndTxHash(t, lggr, userLogsCh, baseMessageCh, "Aptos write capability succeeded", timeout)
 }
 
 func waitForAptosWriteExpectedFailureLogAndTxHash(
@@ -348,8 +347,20 @@ func waitForAptosWriteExpectedFailureLogAndTxHash(
 	timeout time.Duration,
 ) string {
 	t.Helper()
+	return waitForAptosLogAndTxHash(t, lggr, userLogsCh, baseMessageCh, "Aptos write failure observed as expected", timeout)
+}
 
-	ctx, cancelFn := context.WithTimeoutCause(t.Context(), timeout, fmt.Errorf("failed to find Aptos workflow log with non-empty failed tx hash"))
+func waitForAptosLogAndTxHash(
+	t *testing.T,
+	lggr zerolog.Logger,
+	userLogsCh <-chan *workflowevents.UserLogs,
+	baseMessageCh <-chan *commonevents.BaseMessage,
+	expectedLog string,
+	timeout time.Duration,
+) string {
+	t.Helper()
+
+	ctx, cancelFn := context.WithTimeoutCause(t.Context(), timeout, fmt.Errorf("failed to find Aptos workflow log with non-empty tx hash: %s", expectedLog))
 	defer cancelFn()
 
 	cancelCtx, cancelCauseFn := context.WithCancelCause(ctx)
@@ -359,12 +370,11 @@ func waitForAptosWriteExpectedFailureLogAndTxHash(
 		t_helpers.FailOnBaseMessage(cancelCtx, cancelCauseFn, t, lggr, baseMessageCh, t_helpers.WorkflowEngineInitErrorLog)
 	}()
 
-	const expectedLog = "Aptos write failure observed as expected"
 	mismatchCount := 0
 	for {
 		select {
 		case <-cancelCtx.Done():
-			require.NoError(t, context.Cause(cancelCtx), "failed to observe Aptos expected-failure log with non-empty tx hash")
+			require.NoError(t, context.Cause(cancelCtx), "failed to observe Aptos log with non-empty tx hash: %s", expectedLog)
 			return ""
 		case logs := <-userLogsCh:
 			for _, line := range logs.LogLines {
@@ -390,41 +400,11 @@ func waitForAptosWriteExpectedFailureLogAndTxHash(
 
 				lggr.Warn().
 					Str("message", strings.TrimSpace(line.Message)).
-					Msg("[soft assertion] Matched Aptos expected-failure log without non-empty tx hash; waiting for another match")
+					Str("expected_log", expectedLog).
+					Msg("[soft assertion] Matched Aptos log without non-empty tx hash; waiting for another match")
 			}
 		}
 	}
-}
-
-func waitForAptosLogAndOptionalTxHash(
-	t *testing.T,
-	lggr zerolog.Logger,
-	userLogsCh <-chan *workflowevents.UserLogs,
-	baseMessageCh <-chan *commonevents.BaseMessage,
-	expectedLog string,
-	timeout time.Duration,
-) string {
-	t.Helper()
-
-	ctx, cancelFn := context.WithTimeoutCause(t.Context(), timeout, fmt.Errorf("failed to find Aptos workflow log: %s", expectedLog))
-	defer cancelFn()
-
-	cancelCtx, cancelCauseFn := context.WithCancelCause(ctx)
-	defer cancelCauseFn(nil)
-
-	go func() {
-		t_helpers.FailOnBaseMessage(cancelCtx, cancelCauseFn, t, lggr, baseMessageCh, t_helpers.WorkflowEngineInitErrorLog)
-	}()
-
-	line, err := t_helpers.WaitForUserLog(cancelCtx, lggr, userLogsCh, expectedLog)
-	require.NoError(t, err, "failed to observe Aptos log: %s", expectedLog)
-	require.NotNil(t, line, "expected non-nil user log line")
-
-	matches := aptosTxHashInLogRe.FindStringSubmatch(line.Message)
-	if len(matches) != 2 {
-		return ""
-	}
-	return normalizeTxHash(matches[1])
 }
 
 func assertAptosWriteFailureTxOnChain(t *testing.T, aptosChain blockchains.Blockchain, txHash string) {

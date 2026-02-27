@@ -212,11 +212,13 @@ func onAptosWriteTrigger(cfg config.Config, runtime sdk.Runtime, payload *cron.P
 		runtime.Logger().Info(failMsg, "workflow", cfg.WorkflowName)
 		return nil, fmt.Errorf("unexpected tx status: %s", reply.TxStatus.String())
 	}
-	// Aptos writes can succeed even when this node did not submit the winning tx.
-	// In that case TxHash may be empty; treat that as success and rely on onchain-state assertions in tests.
 	if len(reply.TxHash) == 0 {
-		runtime.Logger().Info("Aptos write capability succeeded", "workflow", cfg.WorkflowName, "txHash", "")
-		return nil, nil
+		runtime.Logger().Info(
+			"Aptos write failed: expected successful tx hash but got empty hash",
+			"workflow", cfg.WorkflowName,
+			"txStatus", reply.TxStatus.String(),
+		)
+		return nil, fmt.Errorf("expected non-empty tx hash in successful WriteReport reply")
 	}
 
 	txHash, err := normalizeTxHash(reply.TxHash)
