@@ -39,22 +39,26 @@ import (
 
 // ExecuteAptosTest runs the Aptos CRE suite (read consensus test and any future scenarios).
 func ExecuteAptosTest(t *testing.T, tenv *configuration.TestEnvironment) {
-	executeAptosScenarios(t, tenv, true, true, true)
+	executeAptosScenarios(t, tenv, true, true, true, true)
 }
 
 func ExecuteAptosReadOnlyTest(t *testing.T, tenv *configuration.TestEnvironment) {
-	executeAptosScenarios(t, tenv, true, false, false)
+	executeAptosScenarios(t, tenv, true, false, false, false)
 }
 
 func ExecuteAptosWriteOnlyTest(t *testing.T, tenv *configuration.TestEnvironment) {
-	executeAptosScenarios(t, tenv, false, true, false)
+	executeAptosScenarios(t, tenv, false, true, false, false)
 }
 
 func ExecuteAptosWriteReadRoundtripOnlyTest(t *testing.T, tenv *configuration.TestEnvironment) {
-	executeAptosScenarios(t, tenv, false, false, true)
+	executeAptosScenarios(t, tenv, false, false, true, false)
 }
 
-func executeAptosScenarios(t *testing.T, tenv *configuration.TestEnvironment, runRead bool, runWrite bool, runRoundtrip bool) {
+func ExecuteAptosWriteExpectedFailureOnlyTest(t *testing.T, tenv *configuration.TestEnvironment) {
+	executeAptosScenarios(t, tenv, false, false, false, true)
+}
+
+func executeAptosScenarios(t *testing.T, tenv *configuration.TestEnvironment, runRead bool, runWrite bool, runRoundtrip bool, runWriteExpectedFailure bool) {
 	creEnv := tenv.CreEnvironment
 	require.NotEmpty(t, creEnv.Blockchains, "Aptos suite expects at least one blockchain in the environment")
 
@@ -79,13 +83,24 @@ func executeAptosScenarios(t *testing.T, tenv *configuration.TestEnvironment, ru
 	})
 
 	if runRead {
-		ExecuteAptosReadTest(t, tenv, aptosChain, userLogsCh, baseMessageCh)
+		t.Run("Aptos Read", func(t *testing.T) {
+			ExecuteAptosReadTest(t, tenv, aptosChain, userLogsCh, baseMessageCh)
+		})
 	}
 	if runWrite {
-		ExecuteAptosWriteTest(t, tenv, aptosChain, userLogsCh, baseMessageCh)
+		t.Run("Aptos Write", func(t *testing.T) {
+			ExecuteAptosWriteTest(t, tenv, aptosChain, userLogsCh, baseMessageCh)
+		})
 	}
 	if runRoundtrip {
-		ExecuteAptosWriteReadRoundtripTest(t, tenv, aptosChain, userLogsCh, baseMessageCh)
+		t.Run("Aptos Write Read Roundtrip", func(t *testing.T) {
+			ExecuteAptosWriteReadRoundtripTest(t, tenv, aptosChain, userLogsCh, baseMessageCh)
+		})
+	}
+	if runWriteExpectedFailure {
+		t.Run("Aptos Write Expected Failure", func(t *testing.T) {
+			ExecuteAptosWriteExpectedFailureTest(t, tenv, aptosChain, userLogsCh, baseMessageCh)
+		})
 	}
 }
 
@@ -194,6 +209,40 @@ func ExecuteAptosWriteReadRoundtripTest(
 		Msg("Aptos write/read roundtrip capability test passed")
 }
 
+func ExecuteAptosWriteExpectedFailureTest(
+	t *testing.T,
+	tenv *configuration.TestEnvironment,
+	aptosChain blockchains.Blockchain,
+	userLogsCh <-chan *workflowevents.UserLogs,
+	baseMessageCh <-chan *commonevents.BaseMessage,
+) {
+	lggr := framework.L
+	scenario := prepareAptosWriteScenario(t, tenv, aptosChain)
+
+	const workflowName = "aptos-write-expected-failure-workflow"
+	workflowConfig := aptoswrite_config.Config{
+		ChainSelector:      scenario.chainSelector,
+		WorkflowName:       workflowName,
+		ReceiverHex:        "0x0", // Intentionally invalid write receiver to force onchain failure path.
+		RequiredSignatures: scenario.requiredSignatures,
+		ReportPayloadHex:   scenario.reportPayloadHex,
+		MaxGasAmount:       1_000_000,
+		GasUnitPrice:       100,
+		ExpectFailure:      true,
+	}
+
+	const workflowFileLocation = "./aptos/aptoswrite/main.go"
+	ensureAptosWriteWorkersFunded(t, aptosChain, scenario.writeDon)
+	t_helpers.CompileAndDeployWorkflow(t, tenv, lggr, workflowName, &workflowConfig, workflowFileLocation)
+
+	txHash := waitForAptosWriteExpectedFailureLogAndTxHash(t, lggr, userLogsCh, baseMessageCh, 4*time.Minute)
+	assertAptosWriteFailureTxOnChain(t, aptosChain, txHash)
+
+	lggr.Info().
+		Str("tx_hash", txHash).
+		Msg("Aptos expected write-failure workflow test passed")
+}
+
 type aptosWriteScenario struct {
 	chainSelector          uint64
 	receiverHex            string
@@ -288,9 +337,19 @@ func waitForAptosWriteSuccessLogAndOptionalTxHash(
 	baseMessageCh <-chan *commonevents.BaseMessage,
 	timeout time.Duration,
 ) string {
+	return waitForAptosLogAndOptionalTxHash(t, lggr, userLogsCh, baseMessageCh, "Aptos write capability succeeded", timeout)
+}
+
+func waitForAptosWriteExpectedFailureLogAndTxHash(
+	t *testing.T,
+	lggr zerolog.Logger,
+	userLogsCh <-chan *workflowevents.UserLogs,
+	baseMessageCh <-chan *commonevents.BaseMessage,
+	timeout time.Duration,
+) string {
 	t.Helper()
 
-	ctx, cancelFn := context.WithTimeoutCause(t.Context(), timeout, fmt.Errorf("failed to find Aptos write success log"))
+	ctx, cancelFn := context.WithTimeoutCause(t.Context(), timeout, fmt.Errorf("failed to find Aptos workflow log with non-empty failed tx hash"))
 	defer cancelFn()
 
 	cancelCtx, cancelCauseFn := context.WithCancelCause(ctx)
@@ -300,8 +359,65 @@ func waitForAptosWriteSuccessLogAndOptionalTxHash(
 		t_helpers.FailOnBaseMessage(cancelCtx, cancelCauseFn, t, lggr, baseMessageCh, t_helpers.WorkflowEngineInitErrorLog)
 	}()
 
-	line, err := t_helpers.WaitForUserLog(cancelCtx, lggr, userLogsCh, "Aptos write capability succeeded")
-	require.NoError(t, err, "failed to observe Aptos write success log")
+	const expectedLog = "Aptos write failure observed as expected"
+	mismatchCount := 0
+	for {
+		select {
+		case <-cancelCtx.Done():
+			require.NoError(t, context.Cause(cancelCtx), "failed to observe Aptos expected-failure log with non-empty tx hash")
+			return ""
+		case logs := <-userLogsCh:
+			for _, line := range logs.LogLines {
+				if !strings.Contains(line.Message, expectedLog) {
+					mismatchCount++
+					if mismatchCount%20 == 0 {
+						lggr.Warn().
+							Str("expected_log", expectedLog).
+							Str("found_message", strings.TrimSpace(line.Message)).
+							Int("mismatch_count", mismatchCount).
+							Msg("[soft assertion] Received UserLogs messages, but none match expected log yet")
+					}
+					continue
+				}
+
+				matches := aptosTxHashInLogRe.FindStringSubmatch(line.Message)
+				if len(matches) == 2 {
+					txHash := normalizeTxHash(matches[1])
+					if txHash != "" {
+						return txHash
+					}
+				}
+
+				lggr.Warn().
+					Str("message", strings.TrimSpace(line.Message)).
+					Msg("[soft assertion] Matched Aptos expected-failure log without non-empty tx hash; waiting for another match")
+			}
+		}
+	}
+}
+
+func waitForAptosLogAndOptionalTxHash(
+	t *testing.T,
+	lggr zerolog.Logger,
+	userLogsCh <-chan *workflowevents.UserLogs,
+	baseMessageCh <-chan *commonevents.BaseMessage,
+	expectedLog string,
+	timeout time.Duration,
+) string {
+	t.Helper()
+
+	ctx, cancelFn := context.WithTimeoutCause(t.Context(), timeout, fmt.Errorf("failed to find Aptos workflow log: %s", expectedLog))
+	defer cancelFn()
+
+	cancelCtx, cancelCauseFn := context.WithCancelCause(ctx)
+	defer cancelCauseFn(nil)
+
+	go func() {
+		t_helpers.FailOnBaseMessage(cancelCtx, cancelCauseFn, t, lggr, baseMessageCh, t_helpers.WorkflowEngineInitErrorLog)
+	}()
+
+	line, err := t_helpers.WaitForUserLog(cancelCtx, lggr, userLogsCh, expectedLog)
+	require.NoError(t, err, "failed to observe Aptos log: %s", expectedLog)
 	require.NotNil(t, line, "expected non-nil user log line")
 
 	matches := aptosTxHashInLogRe.FindStringSubmatch(line.Message)
@@ -309,6 +425,28 @@ func waitForAptosWriteSuccessLogAndOptionalTxHash(
 		return ""
 	}
 	return normalizeTxHash(matches[1])
+}
+
+func assertAptosWriteFailureTxOnChain(t *testing.T, aptosChain blockchains.Blockchain, txHash string) {
+	t.Helper()
+
+	bc, ok := aptosChain.(*blockchains_aptos.Blockchain)
+	require.True(t, ok, "expected aptos blockchain type")
+
+	nodeURL := bc.CtfOutput().Nodes[0].ExternalHTTPUrl
+	require.NotEmpty(t, nodeURL, "Aptos node URL is required for onchain verification")
+	nodeURL, err := normalizeAptosNodeURL(nodeURL)
+	require.NoError(t, err, "failed to normalize Aptos node URL for onchain verification")
+
+	chainID := bc.ChainID()
+	require.LessOrEqual(t, chainID, uint64(255), "Aptos chain id must fit in uint8")
+
+	client, err := aptoslib.NewNodeClient(nodeURL, uint8(chainID))
+	require.NoError(t, err, "failed to create Aptos client")
+
+	tx, err := client.WaitForTransaction(txHash)
+	require.NoError(t, err, "failed waiting for Aptos tx by hash")
+	require.False(t, tx.Success, "Aptos tx must fail in expected-failure workflow; vm_status=%s", tx.VmStatus)
 }
 
 func assertAptosWriteTxOnChain(t *testing.T, aptosChain blockchains.Blockchain, txHash string, expectedReceiver string) {

@@ -6,6 +6,8 @@ type Config struct {
 	WorkflowName  string
 	ReceiverHex   string
 	ReportMessage string
+	// When true, the workflow expects WriteReport to return TX_STATUS_FAILED and treats that as success.
+	ExpectFailure bool
 	// Number of OCR signatures to include in the submitted report (forwarder expects f+1).
 	RequiredSignatures int
 	// Optional hex-encoded payload to pass through OCR report generation.

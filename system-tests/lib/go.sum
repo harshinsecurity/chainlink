@@ -1552,8 +1552,8 @@ github.com/smartcontractkit/ccip-owner-contracts v0.1.0 h1:GiBDtlx7539o7AKlDV+9L
 github.com/smartcontractkit/ccip-owner-contracts v0.1.0/go.mod h1:NnT6w4Kj42OFFXhSx99LvJZWPpMjmo4+CpDEWfw61xY=
 github.com/smartcontractkit/chain-selectors v1.0.91 h1:Aip7IZTv40RtbHgZ9mTjm5KyhYrpPefG7iVMzLZ27M4=
 github.com/smartcontractkit/chain-selectors v1.0.91/go.mod h1:qy7whtgG5g+7z0jt0nRyii9bLND9m15NZTzuQPkMZ5w=
-github.com/smartcontractkit/chainlink-aptos v0.0.0-20260226014329-e5872d4f65c8 h1:wqu6avkYhQCAGGqbowlaQ3KKEcj0m6Uotm2xJzaezRo=
-github.com/smartcontractkit/chainlink-aptos v0.0.0-20260226014329-e5872d4f65c8/go.mod h1:Lu4FV0OHtjSIcvtF5MBwPmXJt2SZuypIJqH2qs3IT6U=
+github.com/smartcontractkit/chainlink-aptos v0.0.0-20260226223744-e59e9b1ad93f h1:2Nen0gG2SoJes20w6OldZL2DuQ5fL5gIgE17Johu9S0=
+github.com/smartcontractkit/chainlink-aptos v0.0.0-20260226223744-e59e9b1ad93f/go.mod h1:/IvbCJiO1sLR8enWARwoKl4vdwwuiXHIpnboHIH3abc=
 github.com/smartcontractkit/chainlink-automation v0.8.1 h1:sTc9LKpBvcKPc1JDYAmgBc2xpDKBco/Q4h4ydl6+UUU=
 github.com/smartcontractkit/chainlink-automation v0.8.1/go.mod h1:Iij36PvWZ6blrdC5A/nrQUBuf3MH3JvsBB9sSyc9W08=
 github.com/smartcontractkit/chainlink-ccip v0.1.1-solana.0.20260203202624-5101f4d33736 h1:h2r/UWIJI1zP/I8IwmmJ44aAfPZZcRgfFjHAzehqqGQ=
@@ -1568,10 +1568,10 @@ github.com/smartcontractkit/chainlink-ccip/deployment v0.0.0-20260129103204-4c84
 github.com/smartcontractkit/chainlink-ccip/deployment v0.0.0-20260129103204-4c8453dd8139/go.mod h1:gUbichNQBqk+fBF2aV40ZkzFmAJ8SygH6DEPd3cJkQE=
 github.com/smartcontractkit/chainlink-ccv v0.0.0-20260210123725-95a6e7788856 h1:e/L0oKHTwXjqIf66vw8NWYvXecCq5tybGwHm7YK9wuo=
 github.com/smartcontractkit/chainlink-ccv v0.0.0-20260210123725-95a6e7788856/go.mod h1:wLN3X89JoiWr951CX+lALwmDirEm1KzP0n+gGFblwxw=
-github.com/smartcontractkit/chainlink-common v0.10.1-0.20260225231552-fd6482e9b481 h1:eLjcUIHUTlJjXqez/Tn1lObUdwMnC6I+LPs9LKnsPBk=
-github.com/smartcontractkit/chainlink-common v0.10.1-0.20260225231552-fd6482e9b481/go.mod h1:HXgSKzmZ/bhSx8nHU7hHW6dR+BHSXkdcpFv2T8qJcS8=
-github.com/smartcontractkit/chainlink-common/keystore v1.0.3-0.20260225231552-fd6482e9b481 h1:C3UV0MAc4V73gWn66LJQYAcAIG7VW/NDySN7g0b3EU0=
-github.com/smartcontractkit/chainlink-common/keystore v1.0.3-0.20260225231552-fd6482e9b481/go.mod h1:rSkIHdomyak3YnUtXLenl6poIq8q0V3UZPiiyYqPdGA=
+github.com/smartcontractkit/chainlink-common v0.10.1-0.20260226191628-ecce52da56c9 h1:9rcOyYENSbzKzRFn1jeemsxMgUjrL0tfGo/SW3oN3bs=
+github.com/smartcontractkit/chainlink-common v0.10.1-0.20260226191628-ecce52da56c9/go.mod h1:HXgSKzmZ/bhSx8nHU7hHW6dR+BHSXkdcpFv2T8qJcS8=
+github.com/smartcontractkit/chainlink-common/keystore v1.0.3-0.20260226191628-ecce52da56c9 h1:Hykt/yAAS2TRJMnRHJtXM78eyBpIpAYmUxhKntHX0WY=
+github.com/smartcontractkit/chainlink-common/keystore v1.0.3-0.20260226191628-ecce52da56c9/go.mod h1:rSkIHdomyak3YnUtXLenl6poIq8q0V3UZPiiyYqPdGA=
 github.com/smartcontractkit/chainlink-common/pkg/chipingress v0.0.10 h1:FJAFgXS9oqASnkS03RE1HQwYQQxrO4l46O5JSzxqLgg=
 github.com/smartcontractkit/chainlink-common/pkg/chipingress v0.0.10/go.mod h1:oiDa54M0FwxevWwyAX773lwdWvFYYlYHHQV1LQ5HpWY=
 github.com/smartcontractkit/chainlink-common/pkg/monitoring v0.0.0-20251215152504-b1e41f508340 h1:PsjEI+5jZIz9AS4eOsLS5VpSWJINf38clXV3wryPyMk=

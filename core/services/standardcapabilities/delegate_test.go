@@ -1,8 +1,10 @@
 package standardcapabilities
 
 import (
+	"strconv"
 	"testing"
 
+	chainselectors "github.com/smartcontractkit/chain-selectors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -10,6 +12,8 @@ import (
 )
 
 func Test_getCapabilityID(t *testing.T) {
+	aptosSelector := chainselectors.AptosChainIdToChainSelector()[4]
+
 	tests := []struct {
 		name     string
 		command  string
@@ -51,6 +55,18 @@ func Test_getCapabilityID(t *testing.T) {
 			command:  "/usr/local/bin/evm",
 			config:   `{"chainId": 1, "network": "mainnet", "otherField": "value"}`,
 			expected: "evm:ChainSelector:5009297550715157269@1.0.0",
+		},
+		{
+			name:     "aptos command with valid config",
+			command:  "/usr/local/bin/aptos",
+			config:   `{"chainId":"4","network":"aptos"}`,
+			expected: "aptos:ChainSelector:" + strconv.FormatUint(aptosSelector, 10) + "@1.0.0",
+		},
+		{
+			name:     "aptos command with invalid chainId",
+			command:  "/usr/local/bin/aptos",
+			config:   `{"chainId":"x","network":"aptos"}`,
+			expected: "",
 		},
 		{
 			name:     "evm command with invalid JSON",

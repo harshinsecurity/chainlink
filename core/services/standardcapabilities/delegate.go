@@ -92,6 +92,22 @@ func getCapabilityID(command string, config string) string {
 			return ""
 		}
 		return "evm:ChainSelector:" + strconv.FormatUint(selector, 10) + "@1.0.0"
+	case "aptos":
+		var cfg struct {
+			ChainID string `json:"chainId"`
+		}
+		if err := json.Unmarshal([]byte(config), &cfg); err != nil {
+			return ""
+		}
+		chainID, err := strconv.ParseUint(cfg.ChainID, 10, 64)
+		if err != nil {
+			return ""
+		}
+		selector, ok := chainselectors.AptosChainIdToChainSelector()[chainID]
+		if !ok {
+			return ""
+		}
+		return "aptos:ChainSelector:" + strconv.FormatUint(selector, 10) + "@1.0.0"
 	case "consensus":
 		return "consensus@1.0.0-alpha"
 	case "cron":

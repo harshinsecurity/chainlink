@@ -10,7 +10,7 @@ defaults:
 plugins:
   aptos:
     - moduleURI: "github.com/smartcontractkit/chainlink-aptos"
-      gitRef: "v0.0.0-20260226014329-e5872d4f65c8"
+      gitRef: "v0.0.0-20260226223744-e59e9b1ad93f"
       installPath: "./cmd/chainlink-aptos"
 
   sui:

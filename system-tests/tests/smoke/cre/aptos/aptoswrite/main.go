@@ -144,6 +144,16 @@ func onAptosWriteTrigger(cfg config.Config, runtime sdk.Runtime, payload *cron.P
 		},
 	}).Await()
 	if err != nil {
+		if cfg.ExpectFailure {
+			runtime.Logger().Info(
+				"Aptos write failed: expected failure path requires non-empty failed tx hash",
+				"workflow", cfg.WorkflowName,
+				"txStatus", aptos.TxStatus_TX_STATUS_UNKNOWN.String(),
+				"txHash", "",
+				"error", err.Error(),
+			)
+			return nil, fmt.Errorf("expected failed tx hash in WriteReport reply, got error instead: %w", err)
+		}
 		failMsg := fmt.Sprintf("Aptos write failed: WriteReport error: %v", err)
 		runtime.Logger().Info(failMsg, "workflow", cfg.WorkflowName, "chainSelector", cfg.ChainSelector)
 		return nil, err
@@ -151,6 +161,47 @@ func onAptosWriteTrigger(cfg config.Config, runtime sdk.Runtime, payload *cron.P
 	if reply == nil {
 		runtime.Logger().Info("Aptos write failed: WriteReport reply is nil", "workflow", cfg.WorkflowName)
 		return nil, fmt.Errorf("nil WriteReport reply")
+	}
+	if cfg.ExpectFailure {
+		if reply.TxStatus != aptos.TxStatus_TX_STATUS_FAILED {
+			errorMsg := ""
+			if reply.ErrorMessage != nil {
+				errorMsg = *reply.ErrorMessage
+			}
+			runtime.Logger().Info(
+				"Aptos write failed: expected TX_STATUS_FAILED",
+				"workflow", cfg.WorkflowName,
+				"txStatus", reply.TxStatus.String(),
+				"error", errorMsg,
+			)
+			return nil, fmt.Errorf("expected failed tx status, got %s", reply.TxStatus.String())
+		}
+		if len(reply.TxHash) == 0 {
+			runtime.Logger().Info(
+				"Aptos write failed: expected failed tx hash but got empty hash",
+				"workflow", cfg.WorkflowName,
+			)
+			return nil, fmt.Errorf("expected failed tx hash in WriteReport reply")
+		}
+
+		txHash, err := normalizeTxHash(reply.TxHash)
+		if err != nil {
+			runtime.Logger().Info("Aptos write failed: invalid failed tx hash format", "workflow", cfg.WorkflowName, "error", err.Error())
+			return nil, fmt.Errorf("invalid failed tx hash format: %w", err)
+		}
+
+		errorMsg := ""
+		if reply.ErrorMessage != nil {
+			errorMsg = *reply.ErrorMessage
+		}
+		runtime.Logger().Info(
+			fmt.Sprintf("Aptos write failure observed as expected txHash=%s", txHash),
+			"workflow", cfg.WorkflowName,
+			"txStatus", reply.TxStatus.String(),
+			"txHash", txHash,
+			"error", errorMsg,
+		)
+		return nil, nil
 	}
 	if reply.TxStatus != aptos.TxStatus_TX_STATUS_SUCCESS {
 		errorMsg := ""
